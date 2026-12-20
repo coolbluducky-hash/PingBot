@@ -24,6 +24,7 @@ public class NetHudOverlayView extends View {
     private int wifi = -127;
     private int link = -1;
     private long[] history = new long[0];
+    private String speedStatus = "RUN A SPEED TEST";
 
     public NetHudOverlayView(Context context) {
         super(context);
@@ -51,6 +52,13 @@ public class NetHudOverlayView extends View {
         this.link = link;
         this.history = history == null ? new long[0] : history.clone();
         this.targetSummary = targetSummary == null ? "" : targetSummary;
+        invalidate();
+    }
+
+    public void setSpeedTest(double downMbps, double upMbps, String status) {
+        this.down = downMbps;
+        this.up = upMbps;
+        this.speedStatus = status == null ? "" : status;
         invalidate();
     }
 
@@ -174,10 +182,16 @@ public class NetHudOverlayView extends View {
         }
 
         float footerY = h * 0.935f;
-        text(canvas, String.format(Locale.US, "↓  DOWN  %.1f KB/s", down),
+        text(canvas, down >= 0
+                        ? String.format(Locale.US, "↓  DOWNLOAD  %.1f Mbps", down)
+                        : "↓  DOWNLOAD  -- Mbps",
                 margin, footerY, 12f * s, 0xFFD9E4EF, true);
-        text(canvas, String.format(Locale.US, "↑  UP  %.1f KB/s", up),
-                w * 0.34f, footerY, 12f * s, 0xFFD9E4EF, true);
+        text(canvas, up >= 0
+                        ? String.format(Locale.US, "↑  UPLOAD  %.1f Mbps", up)
+                        : "↑  UPLOAD  -- Mbps",
+                w * 0.48f, footerY, 12f * s, 0xFFD9E4EF, true);
+        text(canvas, speedStatus, margin, h * 0.985f,
+                9f * s, 0xFF91A7BE, false);
         text(canvas, wifi > -127 ? "WI-FI  " + wifi + " dBm" : "WI-FI  N/A",
                 w * 0.64f, footerY, 11f * s, 0xFF9FB3C8, true);
         text(canvas, "LINK " + (link > 0 ? link + " Mbps" : "N/A"),

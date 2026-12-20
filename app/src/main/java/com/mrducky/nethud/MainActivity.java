@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.net.TrafficStats;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Bundle;
@@ -17,8 +16,12 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.URL;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -53,11 +56,15 @@ public class MainActivity extends Activity {
 
     private final ExecutorService probePool =
             Executors.newFixedThreadPool(TARGETS.length);
+    private final ExecutorService speedTestExecutor =
+            Executors.newSingleThreadExecutor();
     private NetHudOverlayView dashboard;
     private TextView status;
+    private TextView speedTestStatus;
+    private Button speedTestButton;
     private ScheduledExecutorService sampler;
-    private long lastRx = -1;
-    private long lastTx = -1;
+    private volatile double downloadMbps = -1;
+    private volatile double uploadMbps = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -82,6 +89,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         stopSampler();
         probePool.shutdownNow();
+        speedTestExecutor.shutdownNow();
         dashboard = null;
         super.onDestroy();
     }
@@ -124,27 +132,20 @@ public class MainActivity extends Activity {
         subtitle.setPadding(0, dp(2), 0, dp(10));
         root.addView(subtitle, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView overlayLabel = new TextView(this);
-        overlayLabel.setText("HEAD-LOCKED SYSTEM HUD");
-        overlayLabel.setTextColor(0xFF91A7BE);
-        overlayLabel.setTextSize(11);
-        overlayLabel.setTypeface(null, android.graphics.Typeface.BOLD);
-        overlayLabel.setPadding(0, dp(2), 0, dp(5));
-        root.addView(overlayLabel, new LinearLayout.LayoutParams(-1, -2));
-
-        Button openMetaHud = new Button(this);
-        openMetaHud.setText("OPEN META OVR METRICS SETTINGS");
-        openMetaHud.setTextSize(12);
-        openMetaHud.setOnClickListener(v -> openOvrMetricsSettings());
-        root.addView(openMetaHud,
+        speedTestButton = new Button(this);
+        speedTestButton.setText("RUN INTERNET SPEED TEST");
+        speedTestButton.setTextSize(13);
+        speedTestButton.setOnClickListener(v -> runSpeedTest());
+        root.addView(speedTestButton,
                 new LinearLayout.LayoutParams(-1, dp(48)));
 
-        TextView overlayNote = new TextView(this);
-        overlayNote.setText("In Meta's app, enable Persistent Overlay. Keep Lock Overlay To Head enabled (the default). This is Meta's system HUD; it cannot display NetHUD's custom ping.");
-        overlayNote.setTextColor(0xFF8293A7);
-        overlayNote.setTextSize(10);
-        overlayNote.setPadding(0, dp(1), 0, dp(7));
-        root.addView(overlayNote, new LinearLayout.LayoutParams(-1, -2));
+        speedTestStatus = new TextView(this);
+        speedTestStatus.setText("Speed test has not been run");
+        speedTestStatus.setTextColor(0xFF91A7BE);
+        speedTestStatus.setTextSize(10);
+        speedTestStatus.setGravity(Gravity.CENTER);
+        speedTestStatus.setPadding(0, dp(2), 0, dp(7));
+        root.addView(speedTestStatus, new LinearLayout.LayoutParams(-1, -2));
 
         dashboard = new NetHudOverlayView(this);
         LinearLayout.LayoutParams dashboardParams =
@@ -152,7 +153,7 @@ public class MainActivity extends Activity {
         root.addView(dashboard, dashboardParams);
 
         TextView footer = new TextView(this);
-        footer.setText("Device-wide traffic counters  •  Not specific to the game");
+        footer.setText("TCP latency estimate  •  Speed test uses Cloudflare's public test endpoint");
         footer.setTextColor(0xFF8293A7);
         footer.setTextSize(11);
         footer.setGravity(Gravity.CENTER);
@@ -297,15 +298,6 @@ public class MainActivity extends Activity {
             for (long value : graphSamples) history[index++] = value;
         }
 
-        long rx = TrafficStats.getTotalRxBytes();
-        long tx = TrafficStats.getTotalTxBytes();
-        double down = lastRx < 0 || rx < 0 ? 0
-                : Math.max(0, rx - lastRx) / 1024.0 / SAMPLE_INTERVAL_SECONDS;
-        double up = lastTx < 0 || tx < 0 ? 0
-                : Math.max(0, tx - lastTx) / 1024.0 / SAMPLE_INTERVAL_SECONDS;
-        lastRx = rx;
-        lastTx = tx;
-
         int rssi = -127;
         int linkSpeed = -1;
         try {
@@ -327,8 +319,8 @@ public class MainActivity extends Activity {
         final double fAverage = average;
         final double fJitter = jitter;
         final double fFailedRate = failedRate;
-        final double fDown = down;
-        final double fUp = up;
+        final double fDown = downloadMbps;
+        final double fUp = uploadMbps;
         final int fRssi = rssi;
         final int fLinkSpeed = linkSpeed;
         final long[] fHistory = history;
@@ -346,6 +338,124 @@ public class MainActivity extends Activity {
                         + " TARGETS RESPONDING");
             }
         });
+    }
+
+
+    private void runSpeedTest() {
+        if (speedTestButton == null || speedTestStatus == null) return;
+        speedTestButton.setEnabled(false);
+        speedTestStatus.setText("Testing download, then upload...");
+        speedTestStatus.setTextColor(0xFFFFD166);
+
+        speedTestExecutor.execute(() -> {
+            try {
+                double down = measureDownloadMbps();
+                mainHandler.post(() -> {
+                    downloadMbps = down;
+                    if (dashboard != null) {
+                        dashboard.setSpeedTest(downloadMbps, uploadMbps,
+                                "Download complete; testing upload");
+                    }
+                    if (speedTestStatus != null) {
+                        speedTestStatus.setText("Download complete • Upload in progress");
+                    }
+                });
+
+                double up = measureUploadMbps();
+                uploadMbps = up;
+                mainHandler.post(() -> {
+                    if (dashboard != null) {
+                        dashboard.setSpeedTest(downloadMbps, uploadMbps,
+                                "Speed test complete");
+                    }
+                    if (speedTestStatus != null) {
+                        speedTestStatus.setText(String.format(Locale.US,
+                                "Completed • Down %.1f Mbps • Up %.1f Mbps",
+                                downloadMbps, uploadMbps));
+                        speedTestStatus.setTextColor(0xFF55D6A3);
+                    }
+                    if (speedTestButton != null) speedTestButton.setEnabled(true);
+                });
+            } catch (Exception error) {
+                mainHandler.post(() -> {
+                    if (speedTestStatus != null) {
+                        speedTestStatus.setText("Speed test failed: "
+                                + error.getClass().getSimpleName());
+                        speedTestStatus.setTextColor(0xFFFF8D82);
+                    }
+                    if (speedTestButton != null) speedTestButton.setEnabled(true);
+                    if (dashboard != null) {
+                        dashboard.setSpeedTest(downloadMbps, uploadMbps,
+                                "Speed test failed");
+                    }
+                });
+            }
+        });
+    }
+
+    private double measureDownloadMbps() throws Exception {
+        HttpURLConnection connection = null;
+        long started = System.nanoTime();
+        long totalBytes = 0;
+        try {
+            URL url = new URL("https://speed.cloudflare.com/__down?bytes=12000000");
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(30000);
+            connection.setUseCaches(false);
+            connection.setRequestProperty("Cache-Control", "no-cache");
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300) {
+                throw new IllegalStateException("Download server returned HTTP " + code);
+            }
+            byte[] buffer = new byte[64 * 1024];
+            try (InputStream input = connection.getInputStream()) {
+                int count;
+                while ((count = input.read(buffer)) != -1) totalBytes += count;
+            }
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+        double seconds = Math.max(0.001,
+                (System.nanoTime() - started) / 1_000_000_000.0);
+        return totalBytes * 8.0 / seconds / 1_000_000.0;
+    }
+
+    private double measureUploadMbps() throws Exception {
+        final int payloadSize = 4 * 1024 * 1024;
+        byte[] payload = new byte[payloadSize];
+        HttpURLConnection connection = null;
+        long started = System.nanoTime();
+        try {
+            URL url = new URL("https://speed.cloudflare.com/__up");
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(30000);
+            connection.setDoOutput(true);
+            connection.setUseCaches(false);
+            connection.setFixedLengthStreamingMode(payload.length);
+            connection.setRequestProperty("Content-Type", "application/octet-stream");
+            connection.setRequestProperty("Cache-Control", "no-cache");
+            try (OutputStream output = connection.getOutputStream()) {
+                output.write(payload);
+                output.flush();
+            }
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300) {
+                throw new IllegalStateException("Upload server returned HTTP " + code);
+            }
+            try (InputStream response = connection.getInputStream()) {
+                byte[] discard = new byte[1024];
+                while (response.read(discard) != -1) { /* consume response */ }
+            }
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+        double seconds = Math.max(0.001,
+                (System.nanoTime() - started) / 1_000_000_000.0);
+        return payloadSize * 8.0 / seconds / 1_000_000.0;
     }
 
     private ProbeResult probeTcp(ProbeTarget target) {
