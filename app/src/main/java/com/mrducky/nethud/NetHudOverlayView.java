@@ -192,10 +192,6 @@ public class NetHudOverlayView extends View {
                 w * 0.48f, footerY, 12f * s, 0xFFD9E4EF, true);
         text(canvas, speedStatus, margin, h * 0.985f,
                 9f * s, 0xFF91A7BE, false);
-        text(canvas, wifi > -127 ? "WI-FI  " + wifi + " dBm" : "WI-FI  N/A",
-                w * 0.64f, footerY, 11f * s, 0xFF9FB3C8, true);
-        text(canvas, "LINK " + (link > 0 ? link + " Mbps" : "N/A"),
-                w * 0.84f, footerY, 10f * s, 0xFF9FB3C8, true);
     }
 
     private int dp(float value) {
