@@ -2,6 +2,9 @@ package com.mrducky.nethud;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.TrafficStats;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
@@ -9,8 +12,10 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -35,6 +40,10 @@ public class MainActivity extends Activity {
     };
 
     private static final long SAMPLE_INTERVAL_SECONDS = 2L;
+    private static final String META_METRICS_PACKAGE =
+            "com.oculus.ovrmonitormetricsservice";
+    private static final String META_METRICS_RECEIVER =
+            "com.oculus.ovrmonitormetricsservice.SettingsBroadcastReceiver";
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Object historyLock = new Object();
@@ -115,6 +124,44 @@ public class MainActivity extends Activity {
         subtitle.setPadding(0, dp(2), 0, dp(10));
         root.addView(subtitle, new LinearLayout.LayoutParams(-1, -2));
 
+        TextView overlayLabel = new TextView(this);
+        overlayLabel.setText("HEAD-LOCKED SYSTEM HUD");
+        overlayLabel.setTextColor(0xFF91A7BE);
+        overlayLabel.setTextSize(11);
+        overlayLabel.setTypeface(null, android.graphics.Typeface.BOLD);
+        overlayLabel.setPadding(0, dp(2), 0, dp(5));
+        root.addView(overlayLabel, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout overlayButtons = new LinearLayout(this);
+        overlayButtons.setOrientation(LinearLayout.HORIZONTAL);
+        overlayButtons.setGravity(Gravity.CENTER_VERTICAL);
+
+        Button pinHud = new Button(this);
+        pinHud.setText("PIN META HUD TO VIEW");
+        pinHud.setTextSize(12);
+        pinHud.setOnClickListener(v -> sendMetaOverlayCommand(true));
+        overlayButtons.addView(pinHud,
+                new LinearLayout.LayoutParams(0, dp(44), 1));
+
+        Button hideHud = new Button(this);
+        hideHud.setText("HIDE META HUD");
+        hideHud.setTextSize(12);
+        hideHud.setOnClickListener(v -> sendMetaOverlayCommand(false));
+        LinearLayout.LayoutParams hideParams =
+                new LinearLayout.LayoutParams(0, dp(44), 1);
+        hideParams.leftMargin = dp(8);
+        overlayButtons.addView(hideHud, hideParams);
+
+        root.addView(overlayButtons,
+                new LinearLayout.LayoutParams(-1, dp(48)));
+
+        TextView overlayNote = new TextView(this);
+        overlayNote.setText("Uses Meta's OVR Metrics overlay. It follows your head, but shows Meta system stats—not NetHUD's ping.");
+        overlayNote.setTextColor(0xFF8293A7);
+        overlayNote.setTextSize(10);
+        overlayNote.setPadding(0, dp(1), 0, dp(7));
+        root.addView(overlayNote, new LinearLayout.LayoutParams(-1, -2));
+
         dashboard = new NetHudOverlayView(this);
         LinearLayout.LayoutParams dashboardParams =
                 new LinearLayout.LayoutParams(-1, 0, 1);
@@ -129,6 +176,47 @@ public class MainActivity extends Activity {
         root.addView(footer, new LinearLayout.LayoutParams(-1, -2));
 
         setContentView(root);
+    }
+
+    private void sendMetaOverlayCommand(boolean enable) {
+        try {
+            getPackageManager().getPackageInfo(META_METRICS_PACKAGE, 0);
+        } catch (PackageManager.NameNotFoundException missing) {
+            Toast.makeText(this,
+                    "Meta OVR Metrics Tool is not installed on this headset.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        String action = META_METRICS_PACKAGE + (enable
+                ? ".ENABLE_OVERLAY" : ".DISABLE_OVERLAY");
+        Intent command = new Intent(action);
+        command.setComponent(new ComponentName(
+                META_METRICS_PACKAGE, META_METRICS_RECEIVER));
+
+        if (enable) {
+            command.putExtra("headlocked", true);
+            command.putExtra("pitch", 15.0f);
+            command.putExtra("yaw", 0.0f);
+            command.putExtra("scale", 1.0f);
+            command.putExtra("distance", 0.8f);
+        }
+
+        try {
+            sendBroadcast(command);
+            Toast.makeText(this, enable
+                    ? "Requested Meta's head-locked HUD. Check whether it appears over the game."
+                    : "Requested Meta's HUD to close.",
+                    Toast.LENGTH_LONG).show();
+        } catch (SecurityException denied) {
+            Toast.makeText(this,
+                    "Horizon OS blocked the request. Enable the overlay in OVR Metrics Tool instead.",
+                    Toast.LENGTH_LONG).show();
+        } catch (RuntimeException error) {
+            Toast.makeText(this,
+                    "Could not contact the Meta Metrics service.",
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     private void startSampler() {

@@ -6,6 +6,10 @@
         metavr:minSdkVersion="69"
         metavr:targetSdkVersion="207" />
 
+    <queries>
+        <package android:name="com.oculus.ovrmonitormetricsservice" />
+    </queries>
+
     <uses-feature
         android:name="android.hardware.vr.headtracking"
         android:required="false" />
