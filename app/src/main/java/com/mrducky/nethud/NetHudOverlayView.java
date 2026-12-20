@@ -5,16 +5,23 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.view.View;
 
 import java.util.Locale;
 
 public class NetHudOverlayView extends View {
-    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF panel = new RectF();
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF rect = new RectF();
+
     private String current = "--";
-    private double average, jitter, loss, down, up;
-    private int wifi, link;
+    private double average;
+    private double jitter;
+    private double loss;
+    private double down;
+    private double up;
+    private int wifi = -127;
+    private int link = -1;
     private long[] history = new long[0];
 
     public NetHudOverlayView(Context context) {
@@ -24,7 +31,7 @@ public class NetHudOverlayView extends View {
 
     public void setMetrics(String current, double average, double jitter, double loss,
                            double down, double up, int wifi, int link, long[] history) {
-        this.current = current;
+        this.current = current == null ? "--" : current;
         this.average = average;
         this.jitter = jitter;
         this.loss = loss;
@@ -36,54 +43,131 @@ public class NetHudOverlayView extends View {
         invalidate();
     }
 
-    private void paint(Canvas c, int color, float size, Paint.Style style) {
-        p.setColor(color);
-        p.setTextSize(size);
-        p.setStyle(style);
-        p.setStrokeWidth(1.5f);
+    private void setPaint(int color, float textSize, Paint.Style style, boolean bold) {
+        paint.setColor(color);
+        paint.setTextSize(textSize);
+        paint.setStyle(style);
+        paint.setStrokeWidth(1.5f);
+        paint.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
     }
 
-    @Override protected void onDraw(Canvas canvas) {
+    private void text(Canvas canvas, String value, float x, float y, float size,
+                      int color, boolean bold) {
+        setPaint(color, size, Paint.Style.FILL, bold);
+        canvas.drawText(value, x, y, paint);
+    }
+
+    private void card(Canvas canvas, float left, float top, float right, float bottom,
+                      int color, float radius) {
+        rect.set(left, top, right, bottom);
+        setPaint(color, 1f, Paint.Style.FILL, false);
+        canvas.drawRoundRect(rect, radius, radius, paint);
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         float s = getResources().getDisplayMetrics().density;
-        float w = getWidth(), h = getHeight();
-        panel.set(0, 0, w, h);
-        paint(canvas, 0xE916202D, 12*s, Paint.Style.FILL);
-        canvas.drawRoundRect(panel, 14*s, 14*s, p);
+        float w = getWidth();
+        float h = getHeight();
+        if (w < dp(200) || h < dp(180)) return;
 
-        paint(canvas, 0xFF70B7FF, 12*s, Paint.Style.FILL);
-        canvas.drawText("N E T H U D  /  NETWORK", 14*s, 22*s, p);
-        paint(canvas, 0xFFFFFFFF, 23*s, Paint.Style.FILL);
-        canvas.drawText(current, 14*s, 49*s, p);
-        paint(canvas, 0xFFB8C9DA, 10*s, Paint.Style.FILL);
-        canvas.drawText(String.format(Locale.US, "AVG %.0f ms   JITTER %.1f ms   LOSS %.1f%%",
-                average, jitter, loss), 14*s, 65*s, p);
+        canvas.drawColor(0xFF0E1723);
+        rect.set(0, 0, w, h);
+        setPaint(0xFF111D2A, 1f, Paint.Style.FILL, false);
+        canvas.drawRoundRect(rect, 22f * s, 22f * s, paint);
 
-        float left = 14*s, right = w - 14*s, top = 78*s, bottom = 139*s;
-        paint(canvas, 0xFF35485D, 1*s, Paint.Style.STROKE);
-        for (int i=0; i<3; i++) {
-            float y = top + (bottom-top)*i/2f;
-            canvas.drawLine(left, y, right, y, p);
+        float margin = 28f * s;
+        text(canvas, "CURRENT TCP RTT", margin, h * 0.105f, 13f * s,
+                0xFF91A7BE, true);
+
+        int currentColor = current.equals("TIMEOUT") ? 0xFFFF8D82 : 0xFFF4F7FB;
+        text(canvas, current, margin, h * 0.285f, 58f * s, currentColor, true);
+        text(canvas, "External connection time to 1.1.1.1:443",
+                margin + 4f * s, h * 0.335f, 12f * s, 0xFF8FA3B9, false);
+
+        float gap = 14f * s;
+        float cardTop = h * 0.375f;
+        float cardBottom = h * 0.515f;
+        float cardWidth = (w - margin * 2f - gap * 2f) / 3f;
+        String[] labels = {"AVERAGE", "JITTER", "PROBE LOSS"};
+        String[] values = {
+                String.format(Locale.US, "%.0f ms", average),
+                String.format(Locale.US, "%.1f ms", jitter),
+                String.format(Locale.US, "%.1f%%", loss)
+        };
+        for (int i = 0; i < 3; i++) {
+            float left = margin + i * (cardWidth + gap);
+            card(canvas, left, cardTop, left + cardWidth, cardBottom,
+                    0xFF1C2B3B, 13f * s);
+            text(canvas, labels[i], left + 14f * s, cardTop + 25f * s,
+                    10f * s, 0xFF93A9BF, true);
+            text(canvas, values[i], left + 14f * s, cardTop + 58f * s,
+                    20f * s, 0xFFEAF1F8, true);
         }
-        if (history.length > 1) {
-            long max = 100;
-            for (long v : history) max = Math.max(max, v);
-            max = Math.min(Math.max(max, 150), 1000);
-            Path path = new Path();
-            for (int i=0; i<history.length; i++) {
-                float x = left + (right-left)*i/(history.length-1f);
-                float y = bottom - (float)Math.min(history[i], max)/(float)max*(bottom-top);
-                if (i==0) path.moveTo(x,y); else path.lineTo(x,y);
+
+        float graphLabelY = h * 0.575f;
+        float graphTop = h * 0.605f;
+        float graphBottom = h * 0.845f;
+        float graphLeft = margin;
+        float graphRight = w - margin;
+        text(canvas, "RECENT RTT HISTORY", graphLeft, graphLabelY,
+                12f * s, 0xFF91A7BE, true);
+        text(canvas, "LAST 60 SAMPLES", graphRight - 120f * s, graphLabelY,
+                10f * s, 0xFF71869D, false);
+
+        setPaint(0xFF2B4055, 1f * s, Paint.Style.STROKE, false);
+        paint.setStrokeWidth(1f * s);
+        for (int i = 0; i < 4; i++) {
+            float y = graphTop + (graphBottom - graphTop) * i / 3f;
+            canvas.drawLine(graphLeft, y, graphRight, y, paint);
+        }
+
+        if (history.length > 0) {
+            long maxValue = 100;
+            for (long value : history) {
+                if (value > maxValue) maxValue = value;
             }
-            paint(canvas, 0xFF55D6A3, 2*s, Paint.Style.STROKE);
-            p.setStrokeWidth(2.5f*s);
-            canvas.drawPath(path,p);
+            maxValue = Math.max(100, ((maxValue + 49) / 50) * 50);
+
+            Path path = new Path();
+            boolean drawing = false;
+            for (int i = 0; i < history.length; i++) {
+                long value = history[i];
+                if (value < 0) {
+                    drawing = false;
+                    continue;
+                }
+                float x = history.length == 1 ? graphRight
+                        : graphLeft + (graphRight - graphLeft) * i / (history.length - 1f);
+                float y = graphBottom - Math.min(value, maxValue) / (float) maxValue
+                        * (graphBottom - graphTop);
+                if (!drawing) {
+                    path.moveTo(x, y);
+                    drawing = true;
+                } else {
+                    path.lineTo(x, y);
+                }
+            }
+            setPaint(0xFF55D6A3, 2.8f * s, Paint.Style.STROKE, false);
+            paint.setStrokeWidth(2.8f * s);
+            canvas.drawPath(path, paint);
         }
-        paint(canvas, 0xFFB8C9DA, 9*s, Paint.Style.FILL);
-        canvas.drawText("RECENT TCP RTT (ms)", left, 151*s, p);
-        canvas.drawText(String.format(Locale.US, "↓ %.1f KB/s   ↑ %.1f KB/s",
-                down, up), left, 169*s, p);
-        canvas.drawText(String.format(Locale.US, "Wi-Fi %d dBm   Link %s",
-                wifi, link > 0 ? link + " Mbps" : "N/A"), left, 182*s, p);
+
+        float footerY = h * 0.925f;
+        text(canvas, String.format(Locale.US, "↓  DOWNLOAD   %.1f KB/s", down),
+                margin, footerY, 13f * s, 0xFFD9E4EF, true);
+        text(canvas, String.format(Locale.US, "↑  UPLOAD   %.1f KB/s", up),
+                w * 0.36f, footerY, 13f * s, 0xFFD9E4EF, true);
+        text(canvas, String.format(Locale.US, "WI-FI   %d dBm", wifi),
+                w * 0.66f, footerY, 12f * s, 0xFF9FB3C8, true);
+        text(canvas, "LINK " + (link > 0 ? link + " Mbps" : "N/A"),
+                w * 0.84f, footerY, 11f * s, 0xFF9FB3C8, true);
+    }
+
+    private int dp(float value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 }

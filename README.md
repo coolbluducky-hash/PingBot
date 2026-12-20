@@ -1,32 +1,38 @@
-# NetHUD — Quest 3S network HUD
+# NetHUD — Quest 3S network monitor
 
-Native Android application source for Meta Quest. The APK is compiled by GitHub Actions; no local PC build environment is required.
+NetHUD is a native Android app for Meta Quest. GitHub Actions builds the APK, so the project does not require a local PC build environment.
 
-## Cloud build
+## Quest-native 2D panel
 
-1. Open the repository's **Actions** tab.
-2. Select **Build NetHUD APK** and choose **Run workflow**, or push a commit to `main`.
-3. Wait for the run to complete successfully.
-4. Download `NetHUD-Quest.apk` from the run's Artifacts or from the GitHub Release.
+This build uses a Horizon OS 2D panel activity instead of an Android floating window. It does not request SYSTEM_ALERT_WINDOW, create a TYPE_APPLICATION_OVERLAY, or place a window over the system UI.
 
-## Install on Quest
+The activity is registered as both a normal 2D launcher activity and an OVERLAY_LAUNCHER activity. Meta's Hybrid Apps documentation describes this as the supported way to launch a 2D panel over an already-running immersive app.
 
-On the Quest 3S, download the APK in Quest Browser, then open it from the Files app and approve Android's package installation prompt. Depending on Horizon OS, use a trusted Quest-compatible APK installer if Files does not offer the package installer.
+### Open it over a game
 
-Launch NetHUD, grant **Display over other apps** permission, and tap **Start network HUD**. The overlay is draggable. **Toggle touch-through** makes it ignore touch input; toggle it again to move the overlay.
+1. Install NetHUD on the Quest 3S.
+2. Start the immersive app or game you want to monitor.
+3. Open the Quest universal menu and launch NetHUD from the app library.
+4. Horizon OS should present NetHUD as a flat 2D panel over the immersive app. The Meta menu and controller input remain managed by Horizon OS.
 
-## Measurement definitions
+The panel's default size is 900 × 600 dp. The app contains no drag handles or corner-position buttons. Horizon OS owns the panel window and may provide its own panel movement or resizing controls; an ordinary 2D activity cannot force a head-locked, pixel-perfect position over every third-party immersive app.
 
-- **TCP RTT:** connection time to `1.1.1.1:443`, not raw ICMP ping and not the game's internal ping.
-- **Jitter:** average absolute change between recent successful TCP RTT samples.
-- **Probe loss:** failed TCP connection probes in the recent 20-sample window.
-- **Download/upload:** headset-wide byte-counter rates, not game-only traffic.
-- **Wi-Fi:** Android-reported RSSI and link rate.
+## Measurements
+
+- TCP RTT: time to establish a TCP connection to 1.1.1.1:443. This is not raw ICMP ping and is not the game's internal ping.
+- Average: mean of the latest 30 successful TCP connection samples.
+- Jitter: mean absolute difference between consecutive successful samples.
+- Probe loss: failed probes among the latest 30 attempts.
+- Download/upload: headset-wide TrafficStats byte-counter rates, not per-game traffic.
+- Wi-Fi: Android-reported signal strength and link speed.
 
 The app does not read GILLA's private memory or internal telemetry. Game-specific ping requires an official game-provided metric or another authorized integration.
 
-## Compatibility
+## Cloud build and install
 
-The overlay uses Android `SYSTEM_ALERT_WINDOW` / `TYPE_APPLICATION_OVERLAY`. Horizon OS may restrict whether standard Android overlays appear over fully immersive VR apps. This needs on-headset testing; the implementation is not Meta's privileged OVR Metrics compositor overlay.
+1. Open the repository's Actions tab.
+2. Select Build NetHUD APK and choose Run workflow, or push a commit to main.
+3. Download NetHUD-Quest.apk from the successful run's Artifacts or from the GitHub Release.
+4. On the Quest 3S, download the APK in Quest Browser and open it from the Files app to install.
 
-This is a development APK signed by GitHub Actions. It is not a Meta Store release.
+This is a development APK signed by GitHub Actions, not a Meta Store release.
