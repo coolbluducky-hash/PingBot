@@ -15,9 +15,10 @@ public class NetHudOverlayView extends View {
     private final RectF rect = new RectF();
 
     private String current = "--";
+    private String targetSummary = "";
     private double average;
     private double jitter;
-    private double loss;
+    private double failedRate;
     private double down;
     private double up;
     private int wifi = -127;
@@ -26,20 +27,22 @@ public class NetHudOverlayView extends View {
 
     public NetHudOverlayView(Context context) {
         super(context);
-        setLayerType(View.LAYER_TYPE_SOFTWARE, null);
     }
 
-    public void setMetrics(String current, double average, double jitter, double loss,
-                           double down, double up, int wifi, int link, long[] history) {
+    public void setMetrics(String current, double average, double jitter,
+                           double failedRate, double down, double up,
+                           int wifi, int link, long[] history,
+                           String targetSummary) {
         this.current = current == null ? "--" : current;
         this.average = average;
         this.jitter = jitter;
-        this.loss = loss;
+        this.failedRate = failedRate;
         this.down = down;
         this.up = up;
         this.wifi = wifi;
         this.link = link;
         this.history = history == null ? new long[0] : history.clone();
+        this.targetSummary = targetSummary == null ? "" : targetSummary;
         invalidate();
     }
 
@@ -48,19 +51,20 @@ public class NetHudOverlayView extends View {
         paint.setTextSize(textSize);
         paint.setStyle(style);
         paint.setStrokeWidth(1.5f);
-        paint.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
+        paint.setTypeface(Typeface.create(
+                "sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeJoin(Paint.Join.ROUND);
     }
 
-    private void text(Canvas canvas, String value, float x, float y, float size,
-                      int color, boolean bold) {
+    private void text(Canvas canvas, String value, float x, float y,
+                      float size, int color, boolean bold) {
         setPaint(color, size, Paint.Style.FILL, bold);
         canvas.drawText(value, x, y, paint);
     }
 
-    private void card(Canvas canvas, float left, float top, float right, float bottom,
-                      int color, float radius) {
+    private void card(Canvas canvas, float left, float top, float right,
+                      float bottom, int color, float radius) {
         rect.set(left, top, right, bottom);
         setPaint(color, 1f, Paint.Style.FILL, false);
         canvas.drawRoundRect(rect, radius, radius, paint);
@@ -80,23 +84,29 @@ public class NetHudOverlayView extends View {
         canvas.drawRoundRect(rect, 22f * s, 22f * s, paint);
 
         float margin = 28f * s;
-        text(canvas, "CURRENT TCP RTT", margin, h * 0.105f, 13f * s,
-                0xFF91A7BE, true);
+        text(canvas, "CURRENT INTERNET RTT", margin, h * 0.095f,
+                13f * s, 0xFF91A7BE, true);
 
-        int currentColor = current.equals("TIMEOUT") ? 0xFFFF8D82 : 0xFFF4F7FB;
-        text(canvas, current, margin, h * 0.285f, 58f * s, currentColor, true);
-        text(canvas, "External connection time to 1.1.1.1:443",
-                margin + 4f * s, h * 0.335f, 12f * s, 0xFF8FA3B9, false);
+        int currentColor = current.equals("NO RESPONSE")
+                ? 0xFFFF8D82 : 0xFFF4F7FB;
+        text(canvas, current, margin, h * 0.255f,
+                56f * s, currentColor, true);
+        text(canvas, "Median TCP connection time to public endpoints — not game ping",
+                margin + 4f * s, h * 0.305f, 11f * s,
+                0xFF8FA3B9, false);
+
+        text(canvas, targetSummary, margin + 4f * s, h * 0.365f,
+                11f * s, 0xFFB8C9D9, true);
 
         float gap = 14f * s;
-        float cardTop = h * 0.375f;
-        float cardBottom = h * 0.515f;
+        float cardTop = h * 0.405f;
+        float cardBottom = h * 0.555f;
         float cardWidth = (w - margin * 2f - gap * 2f) / 3f;
-        String[] labels = {"AVERAGE", "JITTER", "PROBE LOSS"};
+        String[] labels = {"AVG RTT", "JITTER", "CHECK FAIL"};
         String[] values = {
                 String.format(Locale.US, "%.0f ms", average),
                 String.format(Locale.US, "%.1f ms", jitter),
-                String.format(Locale.US, "%.1f%%", loss)
+                String.format(Locale.US, "%.1f%%", failedRate)
         };
         for (int i = 0; i < 3; i++) {
             float left = margin + i * (cardWidth + gap);
@@ -104,19 +114,17 @@ public class NetHudOverlayView extends View {
                     0xFF1C2B3B, 13f * s);
             text(canvas, labels[i], left + 14f * s, cardTop + 25f * s,
                     10f * s, 0xFF93A9BF, true);
-            text(canvas, values[i], left + 14f * s, cardTop + 58f * s,
+            text(canvas, values[i], left + 14f * s, cardTop + 60f * s,
                     20f * s, 0xFFEAF1F8, true);
         }
 
-        float graphLabelY = h * 0.575f;
-        float graphTop = h * 0.605f;
-        float graphBottom = h * 0.845f;
+        float graphLabelY = h * 0.615f;
+        float graphTop = h * 0.65f;
+        float graphBottom = h * 0.85f;
         float graphLeft = margin;
         float graphRight = w - margin;
-        text(canvas, "RECENT RTT HISTORY", graphLeft, graphLabelY,
-                12f * s, 0xFF91A7BE, true);
-        text(canvas, "LAST 60 SAMPLES", graphRight - 120f * s, graphLabelY,
-                10f * s, 0xFF71869D, false);
+        text(canvas, "LATENCY HISTORY  •  LAST 60 CHECKS",
+                graphLeft, graphLabelY, 12f * s, 0xFF91A7BE, true);
 
         setPaint(0xFF2B4055, 1f * s, Paint.Style.STROKE, false);
         paint.setStrokeWidth(1f * s);
@@ -141,9 +149,10 @@ public class NetHudOverlayView extends View {
                     continue;
                 }
                 float x = history.length == 1 ? graphRight
-                        : graphLeft + (graphRight - graphLeft) * i / (history.length - 1f);
-                float y = graphBottom - Math.min(value, maxValue) / (float) maxValue
-                        * (graphBottom - graphTop);
+                        : graphLeft + (graphRight - graphLeft)
+                        * i / (history.length - 1f);
+                float y = graphBottom - Math.min(value, maxValue)
+                        / (float) maxValue * (graphBottom - graphTop);
                 if (!drawing) {
                     path.moveTo(x, y);
                     drawing = true;
@@ -156,15 +165,15 @@ public class NetHudOverlayView extends View {
             canvas.drawPath(path, paint);
         }
 
-        float footerY = h * 0.925f;
-        text(canvas, String.format(Locale.US, "↓  DOWNLOAD   %.1f KB/s", down),
-                margin, footerY, 13f * s, 0xFFD9E4EF, true);
-        text(canvas, String.format(Locale.US, "↑  UPLOAD   %.1f KB/s", up),
-                w * 0.36f, footerY, 13f * s, 0xFFD9E4EF, true);
-        text(canvas, String.format(Locale.US, "WI-FI   %d dBm", wifi),
-                w * 0.66f, footerY, 12f * s, 0xFF9FB3C8, true);
+        float footerY = h * 0.935f;
+        text(canvas, String.format(Locale.US, "↓  DOWN  %.1f KB/s", down),
+                margin, footerY, 12f * s, 0xFFD9E4EF, true);
+        text(canvas, String.format(Locale.US, "↑  UP  %.1f KB/s", up),
+                w * 0.34f, footerY, 12f * s, 0xFFD9E4EF, true);
+        text(canvas, wifi > -127 ? "WI-FI  " + wifi + " dBm" : "WI-FI  N/A",
+                w * 0.64f, footerY, 11f * s, 0xFF9FB3C8, true);
         text(canvas, "LINK " + (link > 0 ? link + " Mbps" : "N/A"),
-                w * 0.84f, footerY, 11f * s, 0xFF9FB3C8, true);
+                w * 0.84f, footerY, 10f * s, 0xFF9FB3C8, true);
     }
 
     private int dp(float value) {

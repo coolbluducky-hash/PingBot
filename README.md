@@ -1,38 +1,34 @@
 # NetHUD — Quest 3S network monitor
 
-NetHUD is a native Android app for Meta Quest. GitHub Actions builds the APK, so the project does not require a local PC build environment.
+NetHUD is a native Android app for Meta Quest. GitHub Actions builds the APK, so a local PC build environment is not required.
 
-## Quest-native 2D panel
+## What it measures
 
-This build uses a Horizon OS 2D panel activity instead of an Android floating window. It does not request SYSTEM_ALERT_WINDOW, create a TYPE_APPLICATION_OVERLAY, or place a window over the system UI.
+- **Internet RTT estimate:** every 2 seconds, NetHUD opens TCP connections to Cloudflare (1.1.1.1:443), Google Public DNS (8.8.8.8:443), and Quad9 (9.9.9.9:443) in parallel. The displayed reading is the median of the endpoints that answer.
+- **Average:** mean of the latest 30 successful median samples.
+- **Jitter:** mean absolute change between consecutive successful median samples.
+- **Check fail:** the percentage of failed endpoint checks in the latest 30 samples. This is not ICMP packet loss.
+- **Latency history:** the latest 60 median samples.
+- **Download/upload:** headset-wide Android traffic-counter rates. Other apps and system activity may contribute.
+- **Wi-Fi:** Android-reported signal strength and link speed, when Horizon OS makes those values available.
 
-The activity is registered as both a normal 2D launcher activity and an OVERLAY_LAUNCHER activity. Meta's Hybrid Apps documentation describes this as the supported way to launch a 2D panel over an already-running immersive app.
+### Important accuracy limits
 
-### Open it over a game
+The RTT value measures the time needed to complete a TCP connection to public internet endpoints. It is a useful connection-latency estimate, but it is not a raw ICMP ping and it is not the ping reported by GILLA VR. Different routes, endpoint load, and Wi-Fi conditions can affect the result. GILLA's actual match/server ping can only be shown if GILLA exposes that value through an official interface or its developers integrate a telemetry feed.
 
-1. Install NetHUD on the Quest 3S.
-2. Start the immersive app or game you want to monitor.
-3. Open the Quest universal menu and launch NetHUD from the app library.
-4. Horizon OS should present NetHUD as a flat 2D panel over the immersive app. The Meta menu and controller input remain managed by Horizon OS.
+The traffic rates are device-wide, not per-game. The check-fail percentage describes failed TCP connection attempts, not packet loss across the game connection.
 
-The panel's default size is 900 × 600 dp. The app contains no drag handles or corner-position buttons. Horizon OS owns the panel window and may provide its own panel movement or resizing controls; an ordinary 2D activity cannot force a head-locked, pixel-perfect position over every third-party immersive app.
+## Quest display behavior
 
-## Measurements
+NetHUD uses a Quest 2D activity and overlay-launcher registration. It does not request `SYSTEM_ALERT_WINDOW`, create a `TYPE_APPLICATION_OVERLAY`, or draw over the system menu. Horizon OS controls how the panel is presented. This is not the same as Meta's privileged OVR Metrics persistent HUD, and it cannot guarantee a head-locked overlay above every third-party immersive app.
 
-- TCP RTT: time to establish a TCP connection to 1.1.1.1:443. This is not raw ICMP ping and is not the game's internal ping.
-- Average: mean of the latest 30 successful TCP connection samples.
-- Jitter: mean absolute difference between consecutive successful samples.
-- Probe loss: failed probes among the latest 30 attempts.
-- Download/upload: headset-wide TrafficStats byte-counter rates, not per-game traffic.
-- Wi-Fi: Android-reported signal strength and link speed.
+Sampling continues while the panel activity temporarily loses focus, as long as Android keeps the app process alive. Closing the app or the OS stopping its process ends sampling.
 
-The app does not read GILLA's private memory or internal telemetry. Game-specific ping requires an official game-provided metric or another authorized integration.
-
-## Cloud build and install
+## Build and install
 
 1. Open the repository's Actions tab.
-2. Select Build NetHUD APK and choose Run workflow, or push a commit to main.
-3. Download NetHUD-Quest.apk from the successful run's Artifacts or from the GitHub Release.
-4. On the Quest 3S, download the APK in Quest Browser and open it from the Files app to install.
+2. Select **Build NetHUD APK** and choose **Run workflow**, or push a commit to `main`.
+3. Download `NetHUD-Quest.apk` from the successful run's Artifacts or from the GitHub Release.
+4. On Quest 3S, download the APK in Quest Browser and open it from the Files app to install.
 
-This is a development APK signed by GitHub Actions, not a Meta Store release.
+This is a debug-signed development APK, not a Meta Store release.

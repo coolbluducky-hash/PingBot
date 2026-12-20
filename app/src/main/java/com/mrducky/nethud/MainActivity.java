@@ -15,19 +15,35 @@ import android.widget.TextView;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
+import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends Activity {
+    private static final ProbeTarget[] TARGETS = {
+            new ProbeTarget("CF", "1.1.1.1", 443),
+            new ProbeTarget("GOOG", "8.8.8.8", 443),
+            new ProbeTarget("QUAD9", "9.9.9.9", 443)
+    };
+
+    private static final long SAMPLE_INTERVAL_SECONDS = 2L;
+
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Object historyLock = new Object();
     private final Deque<Long> successfulRtts = new ArrayDeque<>();
     private final Deque<Long> graphSamples = new ArrayDeque<>();
-    private final Deque<Boolean> failures = new ArrayDeque<>();
+    private final Deque<Integer> failedProbeCounts = new ArrayDeque<>();
 
+    private final ExecutorService probePool =
+            Executors.newFixedThreadPool(TARGETS.length);
     private NetHudOverlayView dashboard;
     private TextView status;
     private ScheduledExecutorService sampler;
@@ -48,13 +64,16 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        stopSampler();
+        // Keep sampling while the Quest panel temporarily loses focus.
+        // The OS can still stop the process; this is not a permanent service.
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
         stopSampler();
+        probePool.shutdownNow();
+        dashboard = null;
         super.onDestroy();
     }
 
@@ -82,7 +101,7 @@ public class MainActivity extends Activity {
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
 
         status = new TextView(this);
-        status.setText("CONNECTING");
+        status.setText("STARTING");
         status.setTextColor(0xFF55D6A3);
         status.setTextSize(13);
         status.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
@@ -90,7 +109,7 @@ public class MainActivity extends Activity {
         root.addView(header, new LinearLayout.LayoutParams(-1, dp(36)));
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("LIVE NETWORK TELEMETRY  •  1 SECOND SAMPLES");
+        subtitle.setText("LIVE NETWORK TELEMETRY  •  2 SECOND SAMPLES");
         subtitle.setTextColor(0xFF8FA3B9);
         subtitle.setTextSize(11);
         subtitle.setPadding(0, dp(2), 0, dp(10));
@@ -102,7 +121,7 @@ public class MainActivity extends Activity {
         root.addView(dashboard, dashboardParams);
 
         TextView footer = new TextView(this);
-        footer.setText("Quest 2D panel  •  System menu and controller input remain under Horizon OS control");
+        footer.setText("Device-wide traffic counters  •  Not specific to the game");
         footer.setTextColor(0xFF8293A7);
         footer.setTextSize(11);
         footer.setGravity(Gravity.CENTER);
@@ -114,9 +133,12 @@ public class MainActivity extends Activity {
 
     private void startSampler() {
         if (sampler != null && !sampler.isShutdown()) return;
-        status.setText("LIVE");
+        if (probePool.isShutdown()) return;
+
+        status.setText("CHECKING");
         sampler = Executors.newSingleThreadScheduledExecutor();
-        sampler.scheduleWithFixedDelay(this::sample, 0, 1, TimeUnit.SECONDS);
+        sampler.scheduleWithFixedDelay(
+                this::sample, 0, SAMPLE_INTERVAL_SECONDS, TimeUnit.SECONDS);
     }
 
     private void stopSampler() {
@@ -128,21 +150,69 @@ public class MainActivity extends Activity {
     }
 
     private void sample() {
-        long rtt = probeTcp();
-        boolean failed = rtt < 0;
+        List<Callable<ProbeResult>> tasks = new ArrayList<>();
+        for (ProbeTarget target : TARGETS) {
+            tasks.add(() -> probeTcp(target));
+        }
+
+        List<Future<ProbeResult>> futures;
+        try {
+            futures = probePool.invokeAll(tasks, 1200, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return;
+        }
+
+        List<Long> successfulTargets = new ArrayList<>();
+        StringBuilder targetSummary = new StringBuilder();
+        int failedThisSample = 0;
+
+        for (int i = 0; i < TARGETS.length; i++) {
+            ProbeResult result = null;
+            Future<ProbeResult> future = futures.get(i);
+            if (!future.isCancelled()) {
+                try {
+                    result = future.get();
+                } catch (Exception ignored) {
+                    // Treat a failed task as an unsuccessful endpoint check.
+                }
+            }
+
+            if (targetSummary.length() > 0) targetSummary.append("    ");
+            targetSummary.append(TARGETS[i].label).append(' ');
+            if (result != null && result.rttMillis >= 0) {
+                successfulTargets.add(result.rttMillis);
+                targetSummary.append(result.rttMillis).append(" ms");
+            } else {
+                failedThisSample++;
+                targetSummary.append("—");
+            }
+        }
+
+        long sampleMedian = -1;
+        if (!successfulTargets.isEmpty()) {
+            Collections.sort(successfulTargets);
+            int middle = successfulTargets.size() / 2;
+            if (successfulTargets.size() % 2 == 1) {
+                sampleMedian = successfulTargets.get(middle);
+            } else {
+                sampleMedian = (successfulTargets.get(middle - 1)
+                        + successfulTargets.get(middle)) / 2L;
+            }
+        }
 
         long[] history;
         double average = 0;
         double jitter = 0;
-        double loss;
+        double failedRate;
         synchronized (historyLock) {
-            graphSamples.addLast(failed ? -1L : rtt);
-            failures.addLast(failed);
-            if (!failed) successfulRtts.addLast(rtt);
+            graphSamples.addLast(sampleMedian);
+            failedProbeCounts.addLast(failedThisSample);
+            if (sampleMedian >= 0) successfulRtts.addLast(sampleMedian);
 
             while (graphSamples.size() > 60) graphSamples.removeFirst();
             while (successfulRtts.size() > 30) successfulRtts.removeFirst();
-            while (failures.size() > 30) failures.removeFirst();
+            while (failedProbeCounts.size() > 30) failedProbeCounts.removeFirst();
 
             if (!successfulRtts.isEmpty()) {
                 long sum = 0;
@@ -160,13 +230,17 @@ public class MainActivity extends Activity {
                         }
                         previous = value;
                     }
-                    if (differenceCount > 0) jitter = differenceSum / differenceCount;
+                    if (differenceCount > 0) {
+                        jitter = differenceSum / differenceCount;
+                    }
                 }
             }
 
-            int lost = 0;
-            for (boolean value : failures) if (value) lost++;
-            loss = failures.isEmpty() ? 0 : lost * 100.0 / failures.size();
+            int failedTotal = 0;
+            for (int value : failedProbeCounts) failedTotal += value;
+            int totalChecks = failedProbeCounts.size() * TARGETS.length;
+            failedRate = totalChecks == 0 ? 0
+                    : failedTotal * 100.0 / totalChecks;
 
             history = new long[graphSamples.size()];
             int index = 0;
@@ -175,8 +249,10 @@ public class MainActivity extends Activity {
 
         long rx = TrafficStats.getTotalRxBytes();
         long tx = TrafficStats.getTotalTxBytes();
-        double down = lastRx < 0 || rx < 0 ? 0 : Math.max(0, rx - lastRx) / 1024.0;
-        double up = lastTx < 0 || tx < 0 ? 0 : Math.max(0, tx - lastTx) / 1024.0;
+        double down = lastRx < 0 || rx < 0 ? 0
+                : Math.max(0, rx - lastRx) / 1024.0 / SAMPLE_INTERVAL_SECONDS;
+        double up = lastTx < 0 || tx < 0 ? 0
+                : Math.max(0, tx - lastTx) / 1024.0 / SAMPLE_INTERVAL_SECONDS;
         lastRx = rx;
         lastTx = tx;
 
@@ -184,41 +260,75 @@ public class MainActivity extends Activity {
         int linkSpeed = -1;
         try {
             WifiManager wifiManager =
-                    (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-            WifiInfo info = wifiManager == null ? null : wifiManager.getConnectionInfo();
+                    (WifiManager) getApplicationContext()
+                            .getSystemService(Context.WIFI_SERVICE);
+            WifiInfo info = wifiManager == null ? null
+                    : wifiManager.getConnectionInfo();
             if (info != null) {
                 rssi = info.getRssi();
                 linkSpeed = info.getLinkSpeed();
             }
-        } catch (SecurityException ignored) {
+        } catch (Exception ignored) {
+            // Some Horizon OS builds may redact Wi-Fi details.
         }
 
-        final String current = failed ? "TIMEOUT" : rtt + " ms";
+        final String current = sampleMedian < 0
+                ? "NO RESPONSE" : sampleMedian + " ms";
         final double fAverage = average;
         final double fJitter = jitter;
-        final double fLoss = loss;
+        final double fFailedRate = failedRate;
         final double fDown = down;
         final double fUp = up;
         final int fRssi = rssi;
         final int fLinkSpeed = linkSpeed;
         final long[] fHistory = history;
+        final String fTargetSummary = targetSummary.toString();
+        final int successes = successfulTargets.size();
 
         mainHandler.post(() -> {
             if (dashboard != null) {
-                dashboard.setMetrics(current, fAverage, fJitter, fLoss,
-                        fDown, fUp, fRssi, fLinkSpeed, fHistory);
+                dashboard.setMetrics(current, fAverage, fJitter, fFailedRate,
+                        fDown, fUp, fRssi, fLinkSpeed, fHistory,
+                        fTargetSummary);
             }
-            if (status != null) status.setText("LIVE  •  UPDATED JUST NOW");
+            if (status != null) {
+                status.setText("LIVE  •  " + successes + "/" + TARGETS.length
+                        + " TARGETS RESPONDING");
+            }
         });
     }
 
-    private long probeTcp() {
+    private ProbeResult probeTcp(ProbeTarget target) {
         long start = System.nanoTime();
         try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress("1.1.1.1", 443), 1400);
-            return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            socket.connect(new InetSocketAddress(target.address, target.port), 1000);
+            long elapsed = TimeUnit.NANOSECONDS.toMillis(
+                    System.nanoTime() - start);
+            return new ProbeResult(target, elapsed);
         } catch (Exception ignored) {
-            return -1;
+            return new ProbeResult(target, -1);
+        }
+    }
+
+    private static final class ProbeTarget {
+        final String label;
+        final String address;
+        final int port;
+
+        ProbeTarget(String label, String address, int port) {
+            this.label = label;
+            this.address = address;
+            this.port = port;
+        }
+    }
+
+    private static final class ProbeResult {
+        final ProbeTarget target;
+        final long rttMillis;
+
+        ProbeResult(ProbeTarget target, long rttMillis) {
+            this.target = target;
+            this.rttMillis = rttMillis;
         }
     }
 }
