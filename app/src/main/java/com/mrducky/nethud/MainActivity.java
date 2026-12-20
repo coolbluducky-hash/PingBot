@@ -132,31 +132,15 @@ public class MainActivity extends Activity {
         overlayLabel.setPadding(0, dp(2), 0, dp(5));
         root.addView(overlayLabel, new LinearLayout.LayoutParams(-1, -2));
 
-        LinearLayout overlayButtons = new LinearLayout(this);
-        overlayButtons.setOrientation(LinearLayout.HORIZONTAL);
-        overlayButtons.setGravity(Gravity.CENTER_VERTICAL);
-
-        Button pinHud = new Button(this);
-        pinHud.setText("PIN META HUD TO VIEW");
-        pinHud.setTextSize(12);
-        pinHud.setOnClickListener(v -> sendMetaOverlayCommand(true));
-        overlayButtons.addView(pinHud,
-                new LinearLayout.LayoutParams(0, dp(44), 1));
-
-        Button hideHud = new Button(this);
-        hideHud.setText("HIDE META HUD");
-        hideHud.setTextSize(12);
-        hideHud.setOnClickListener(v -> sendMetaOverlayCommand(false));
-        LinearLayout.LayoutParams hideParams =
-                new LinearLayout.LayoutParams(0, dp(44), 1);
-        hideParams.leftMargin = dp(8);
-        overlayButtons.addView(hideHud, hideParams);
-
-        root.addView(overlayButtons,
+        Button openMetaHud = new Button(this);
+        openMetaHud.setText("OPEN META OVR METRICS SETTINGS");
+        openMetaHud.setTextSize(12);
+        openMetaHud.setOnClickListener(v -> openOvrMetricsSettings());
+        root.addView(openMetaHud,
                 new LinearLayout.LayoutParams(-1, dp(48)));
 
         TextView overlayNote = new TextView(this);
-        overlayNote.setText("Uses Meta's OVR Metrics overlay. It follows your head, but shows Meta system stats—not NetHUD's ping.");
+        overlayNote.setText("In Meta's app, enable Persistent Overlay. Keep Lock Overlay To Head enabled (the default). This is Meta's system HUD; it cannot display NetHUD's custom ping.");
         overlayNote.setTextColor(0xFF8293A7);
         overlayNote.setTextSize(10);
         overlayNote.setPadding(0, dp(1), 0, dp(7));
@@ -178,43 +162,21 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
-    private void sendMetaOverlayCommand(boolean enable) {
+    private void openOvrMetricsSettings() {
+        // Meta documents the omms://app deep link as the supported way
+        // to open OVR Metrics Tool. Configuration is performed in Meta's UI.
+        Intent intent = new Intent(Intent.ACTION_VIEW,
+                android.net.Uri.parse("omms://app"));
+        intent.setPackage(META_METRICS_PACKAGE);
         try {
-            getPackageManager().getPackageInfo(META_METRICS_PACKAGE, 0);
-        } catch (PackageManager.NameNotFoundException missing) {
+            startActivity(intent);
+        } catch (android.content.ActivityNotFoundException missing) {
             Toast.makeText(this,
-                    "Meta OVR Metrics Tool is not installed on this headset.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-
-        String action = META_METRICS_PACKAGE + (enable
-                ? ".ENABLE_OVERLAY" : ".DISABLE_OVERLAY");
-        Intent command = new Intent(action);
-        command.setComponent(new ComponentName(
-                META_METRICS_PACKAGE, META_METRICS_RECEIVER));
-
-        if (enable) {
-            command.putExtra("headlocked", true);
-            command.putExtra("pitch", 15.0f);
-            command.putExtra("yaw", 0.0f);
-            command.putExtra("scale", 1.0f);
-            command.putExtra("distance", 0.8f);
-        }
-
-        try {
-            sendBroadcast(command);
-            Toast.makeText(this, enable
-                    ? "Requested Meta's head-locked HUD. Check whether it appears over the game."
-                    : "Requested Meta's HUD to close.",
+                    "OVR Metrics Tool was not found. Install it from the Meta Horizon Store first.",
                     Toast.LENGTH_LONG).show();
         } catch (SecurityException denied) {
             Toast.makeText(this,
-                    "Horizon OS blocked the request. Enable the overlay in OVR Metrics Tool instead.",
-                    Toast.LENGTH_LONG).show();
-        } catch (RuntimeException error) {
-            Toast.makeText(this,
-                    "Could not contact the Meta Metrics service.",
+                    "Horizon OS did not allow OVR Metrics Tool to open.",
                     Toast.LENGTH_LONG).show();
         }
     }

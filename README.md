@@ -39,3 +39,10 @@ This is a debug-signed development APK, not a Meta Store release.
 The dashboard includes controls that send Meta's documented OVR Metrics Tool broadcast commands to enable or disable its persistent overlay. The enable command requests head-locked mode, a centered yaw, and a comfortable viewing distance.
 
 This invokes Meta's own system overlay; it does **not** convert the NetHUD dashboard panel into a head-locked window. The Meta overlay displays the metrics selected in OVR Metrics Tool and does not receive NetHUD's external RTT readings. A separate app cannot publish arbitrary ping values into that HUD through the documented broadcast interface. If the command is blocked by Horizon OS, enable **Persistent Overlay** in OVR Metrics Tool and turn on **Lock Overlay To Head** in its settings.
+
+
+## Opening the official head-locked HUD
+
+NetHUD's **OPEN META OVR METRICS SETTINGS** button launches Meta's OVR Metrics Tool using its documented `omms://app` deep link. In Meta's app, enable **Persistent Overlay** and leave **Lock Overlay To Head** enabled (the default). The OVR overlay then follows the headset over running apps.
+
+NetHUD does not attempt to send the OVR Metrics broadcast from its own app process. Meta documents those commands as ADB shell commands, not as a third-party app API; a normal app cannot grant itself shell or system privileges. The official OVR overlay can show Meta's built-in performance metrics, but it cannot receive NetHUD's external network latency values through this interface.
