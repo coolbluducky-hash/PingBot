@@ -89,7 +89,7 @@ public class NetHudService extends Service {
                 : WindowManager.LayoutParams.TYPE_PHONE;
         // IMPORTANT: NOT_TOUCHABLE makes the HUD pass all controller/system input through.
         overlayParams = new WindowManager.LayoutParams(
-                dp(310), dp(184), type,
+                dp(310), dp(198), type,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -115,7 +115,7 @@ public class NetHudService extends Service {
                 break;
             case "bottom_left":
                 overlayParams.x = margin;
-                overlayParams.y = Math.max(margin, screenH - dp(184) - margin);
+                overlayParams.y = Math.max(margin, screenH - dp(198) - margin);
                 break;
             case "bottom_right":
                 overlayParams.x = Math.max(margin, screenW - dp(310) - margin);
