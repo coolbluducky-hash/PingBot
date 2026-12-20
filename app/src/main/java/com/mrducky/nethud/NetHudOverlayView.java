@@ -29,6 +29,14 @@ public class NetHudOverlayView extends View {
         super(context);
     }
 
+    // Compatibility overload for the unused legacy service source file.
+    public void setMetrics(String current, double average, double jitter,
+                           double failedRate, double down, double up,
+                           int wifi, int link, long[] history) {
+        setMetrics(current, average, jitter, failedRate, down, up,
+                wifi, link, history, "");
+    }
+
     public void setMetrics(String current, double average, double jitter,
                            double failedRate, double down, double up,
                            int wifi, int link, long[] history,
