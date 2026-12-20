@@ -1,26 +1,32 @@
-# NetHUD for Meta Quest 3S
+# NetHUD — Quest 3S network HUD
 
-NetHUD is a native Android monitoring app project for Meta Quest. It is not an HTML app or WebView.
-
-## Current monitoring scope
-
-- TCP connection-time probe labelled **TCP RTT** (not raw ICMP ping)
-- Jitter calculated from recent TCP RTT samples
-- Failed-probe percentage labelled **Probe Loss**
-- Headset-wide RX/TX traffic rates
-- Wi-Fi RSSI and reported link speed
-- Floating Android overlay and control panel
-
-These values are not GILLA's internal game-ping variable. NetHUD does not access another app's private memory. A genuine game ping requires official game telemetry or another supported integration.
+Native Android application source for Meta Quest. The APK is compiled by GitHub Actions; no local PC build environment is required.
 
 ## Cloud build
 
-The GitHub Actions workflow in `.github/workflows/build-apk.yml` builds the native APK in GitHub's cloud. It runs on pushes to `main` and can also be started manually. It uploads a workflow artifact and publishes a GitHub Release containing `NetHUD-Quest.apk`.
+1. Open the repository's **Actions** tab.
+2. Select **Build NetHUD APK** and choose **Run workflow**, or push a commit to `main`.
+3. Wait for the run to complete successfully.
+4. Download `NetHUD-Quest.apk` from the run's Artifacts or from the GitHub Release.
 
-The complete Android Studio project is stored in `NetHUD_Quest_CloudBuild.zip`; the workflow extracts it before building.
+## Install on Quest
 
-## Important Quest compatibility note
+On the Quest 3S, download the APK in Quest Browser, then open it from the Files app and approve Android's package installation prompt. Depending on Horizon OS, use a trusted Quest-compatible APK installer if Files does not offer the package installer.
 
-The app uses Android's standard `SYSTEM_ALERT_WINDOW` / `TYPE_APPLICATION_OVERLAY` mechanism. Whether Horizon OS displays that overlay over a fully immersive VR title must be tested on the target Quest OS version. This is not Meta's privileged OVR Metrics compositor overlay.
+Launch NetHUD, grant **Display over other apps** permission, and tap **Start network HUD**. The overlay is draggable. **Toggle touch-through** makes it ignore touch input; toggle it again to move the overlay.
 
-The APK is a debug-signed development build, not a Meta Store release. No APK build or Quest device test is claimed until the Actions run and headset installation have completed.
+## Measurement definitions
+
+- **TCP RTT:** connection time to `1.1.1.1:443`, not raw ICMP ping and not the game's internal ping.
+- **Jitter:** average absolute change between recent successful TCP RTT samples.
+- **Probe loss:** failed TCP connection probes in the recent 20-sample window.
+- **Download/upload:** headset-wide byte-counter rates, not game-only traffic.
+- **Wi-Fi:** Android-reported RSSI and link rate.
+
+The app does not read GILLA's private memory or internal telemetry. Game-specific ping requires an official game-provided metric or another authorized integration.
+
+## Compatibility
+
+The overlay uses Android `SYSTEM_ALERT_WINDOW` / `TYPE_APPLICATION_OVERLAY`. Horizon OS may restrict whether standard Android overlays appear over fully immersive VR apps. This needs on-headset testing; the implementation is not Meta's privileged OVR Metrics compositor overlay.
+
+This is a development APK signed by GitHub Actions. It is not a Meta Store release.
